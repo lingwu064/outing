@@ -335,11 +335,12 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
         <label for="s-name">稱呼<input id="s-name" placeholder="例如：阿嬤"></label>
         <label for="s-home">家的地址<input id="s-home" placeholder="例如：臺北市中正區北平西路 3 號"></label>
       </fieldset>
-      <fieldset><legend>這趟旅行（沒有旅行就留空）</legend>
+      <fieldset><legend>旅行（沒有旅行就留空）</legend>
         <label for="s-trip">旅行名稱<input id="s-trip" placeholder="例如：台中三天兩夜"></label>
-        <label for="s-date">日期<input id="s-date" placeholder="例如：2026/12/10 – 12/12"></label>
+        <label for="s-start">出發日期<input id="s-start" type="date"></label>
+        <label for="s-end">回家日期<input id="s-end" type="date"></label>
         <label for="s-city">城市<input id="s-city" placeholder="例如：台中"></label>
-        <p class="hint">說地名時，會先找這個城市</p>
+        <p class="hint">只在旅行日期內：說地名會先找這個城市，首頁出現「回住的地方」。其他日子是平常模式。</p>
       </fieldset>
       <fieldset><legend>住宿</legend>
         <label for="s-hotel">名稱<input id="s-hotel"></label>
@@ -352,8 +353,11 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
         <label for="s-c2n">家人 2 稱呼<input id="s-c2n"></label>
         <label for="s-c2p">家人 2 電話<input id="s-c2p" type="tel" inputmode="tel"></label>
       </fieldset>
-      <fieldset class="wide"><legend>想去的地方</legend>
-        <label for="s-places">一行一個，有地址用「｜」隔開<textarea id="s-places" rows="5" placeholder="彩虹眷村&#10;女兒家｜臺中市西區民權路 100 號"></textarea></label>
+      <fieldset><legend>常去的地方（平常顯示）</legend>
+        <label for="s-places">一行一個，有地址用「｜」隔開<textarea id="s-places" rows="5" placeholder="南門市場&#10;女兒家｜臺北市大安區復興南路一段 1 號"></textarea></label>
+      </fieldset>
+      <fieldset><legend>這趟想去的地方（旅行日期內顯示）</legend>
+        <label for="s-tplaces">一行一個，有地址用「｜」隔開<textarea id="s-tplaces" rows="5" placeholder="彩虹眷村&#10;審計新村"></textarea></label>
       </fieldset>
       <fieldset><legend>常坐的火車路線</legend>
         <label for="s-routes">一行一條<textarea id="s-routes" rows="3" placeholder="臺北-臺中"></textarea></label>
@@ -377,8 +381,8 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 (function () {
   const STATIONS = ["基隆","七堵","汐止","南港","松山","臺北","萬華","板橋","樹林","桃園","中壢","新竹","竹北","苗栗","豐原","臺中","新烏日","彰化","員林","斗六","嘉義","新營","臺南","岡山","新左營","高雄","屏東","潮州","宜蘭","羅東","蘇澳新","花蓮","玉里","臺東","瑞芳","十分","平溪","集集","車埕","內灣"];
   const EXAMPLE = {
-    name: "", home: "", trip: "", date: "", city: "", hotel: "", haddr: "", htel: "",
-    places: "", c1n: "", c1p: "", c2n: "", c2p: "", routes: "", size: "l", voice: "web", pin: "", pinAt: "", example: false
+    name: "", home: "", trip: "", start: "", end: "", city: "", hotel: "", haddr: "", htel: "",
+    places: "", tplaces: "", c1n: "", c1p: "", c2n: "", c2p: "", routes: "", size: "l", voice: "web", pin: "", pinAt: "", example: false
   };
   const KEY = "ama-outing-v5";
   let cfg = Object.assign({}, EXAMPLE);
@@ -396,9 +400,27 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   const gmTrain = (a, b) => "https://www.google.com/maps/dir/?api=1&origin=" + encodeURIComponent(a + "車站") + "&destination=" + encodeURIComponent(b + "車站") + "&travelmode=transit";
   const tw = (s) => (s || "").replace(/台/g, "臺");
   const tel = (p) => "tel:" + (p || "").replace(/[^\d+]/g, "");
-  function withCity(x) { const c = cfg.city; if (!c || /[市縣].*[區鄉鎮]|[路街巷]|號/.test(x) || tw(x).includes(tw(c))) return x; return c + " " + x; }
+  // 舊版的日期文字（例如「2026/12/12 – 12/14」）轉成出發／回家日期；舊版的地點放進這趟想去的地方
+  (function migrate() {
+    if (cfg.date && !cfg.start) {
+      const m = cfg.date.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})(?:\D+(?:(\d{4})\D+)?(\d{1,2})\D+(\d{1,2}))?/);
+      if (m) { cfg.start = m[1] + "-" + pad(m[2]) + "-" + pad(m[3]); cfg.end = m[5] ? (m[4] || m[1]) + "-" + pad(m[5]) + "-" + pad(m[6]) : cfg.start; }
+    }
+    if (cfg.date !== undefined) { delete cfg.date; if (cfg.places && !cfg.tplaces && (cfg.trip || cfg.haddr)) { cfg.tplaces = cfg.places; cfg.places = ""; } save(true); }
+  })();
+  const today = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
+  // 旅行中：有住宿或旅行名稱，且今天在出發～回家日期之間（沒填日期就視為旅行中）
+  function onTrip() {
+    if (!cfg.haddr && !cfg.trip) return false;
+    if (!cfg.start && !cfg.end) return true;
+    const t = today(); return t >= (cfg.start || cfg.end) && t <= (cfg.end || cfg.start);
+  }
+  const upcoming = () => !!cfg.start && today() < cfg.start && !!(cfg.haddr || cfg.trip);
+  const fmtDate = (s) => s ? s.replace(/-/g, "/") : "";
+  function tripDates() { if (!cfg.start) return ""; const e = cfg.end && cfg.end !== cfg.start ? " – " + (cfg.end.slice(0, 4) === cfg.start.slice(0, 4) ? cfg.end.slice(5).replace("-", "/") : fmtDate(cfg.end)) : ""; return fmtDate(cfg.start) + e; }
+  function withCity(x) { const c = onTrip() ? cfg.city : ""; if (!c || /[市縣].*[區鄉鎮]|[路街巷]|號/.test(x) || tw(x).includes(tw(c))) return x; return c + " " + x; }
   function save(quiet) { try { localStorage.setItem(KEY, JSON.stringify(cfg)); return true; } catch (e) { if (!quiet) toast("這支手機無法儲存，關閉後設定會消失"); return false; } }
-  const hasTrip = () => !!cfg.haddr;
+  const hasTrip = () => onTrip() && !!cfg.haddr;
 
   function tick() {
     const d = new Date();
@@ -423,6 +445,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
     if (dest && !GENERIC.test(dest) && !/^回/.test(dest)) return goTo(dest);
     if (/飯店|旅館|民宿|酒店|住的地方|住宿|旅社|房間/.test(t)) {
       if (!cfg.haddr) return { say: "還沒設定住的地方", sub: "請家人在「家人設定」填寫" };
+      if (!onTrip()) return cfg.home ? { say: "今天不是旅行日，帶你回家", sub: "要去" + (cfg.hotel || "住宿") + "，請說「帶我去" + (cfg.hotel || "飯店名稱") + "」", href: gmDir(cfg.home), label: "開始帶路" } : { say: "今天不是旅行日", sub: "旅行日期：" + tripDates() };
       return { say: "回「" + (cfg.hotel || "住的地方") + "」", sub: cfg.haddr, href: gmDir(cfg.haddr), label: "開始帶路" };
     }
     if (/回家/.test(t)) {
@@ -441,7 +464,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
     return { say: "在地圖上找「" + t + "」", href: gmSearch(withCity(t)), label: "看地圖" };
   }
   function goTo(dest) {
-    const saved = parsePlaces().find((p) => tw(p.name) === tw(dest) || tw(dest).includes(tw(p.name)));
+    const saved = parsePlaces(cfg.tplaces).concat(parsePlaces(cfg.places)).find((p) => tw(p.name) === tw(dest) || tw(dest).includes(tw(p.name)));
     return { say: "去「" + (saved ? saved.name : dest) + "」", sub: "地圖會列出怎麼坐車、怎麼走", href: gmDir(saved ? saved.addr : withCity(dest)), label: "開始帶路", alt: { text: "不是這裡，改看地圖搜尋結果", href: gmSearch(withCity(dest)) } };
   }
 
@@ -536,23 +559,24 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
     const box = $("chips"); box.textContent = "";
     const ideas = [];
     if (hasTrip()) ideas.push("回飯店");
-    const first = parsePlaces()[0];
+    const first = parsePlaces(currentPlaces())[0];
     if (first) ideas.push("帶我去" + first.name);
     ideas.push("附近廁所", "附近好吃的");
     ideas.forEach((x) => { const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = "「" + x + "」"; b.addEventListener("click", () => answer(x)); box.appendChild(b); });
   }
 
   /* ---------- 首頁其他區塊 ---------- */
-  function parsePlaces() {
-    return (cfg.places || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+  const currentPlaces = () => onTrip() && cfg.tplaces ? cfg.tplaces : cfg.places;
+  function parsePlaces(text) {
+    return (text || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
       const [n, a] = l.split(/[｜|]/).map((s) => s.trim());
       return { name: n, addr: a || withCity(n), raw: a || "" };
     }).filter((p) => p.name);
   }
   function renderPlaces() {
     const box = $("places"); box.textContent = "";
-    $("places-h").textContent = hasTrip() ? "這趟想去的地方" : "常去的地方";
-    const list = parsePlaces();
+    $("places-h").textContent = onTrip() && cfg.tplaces ? "這趟想去的地方" : "常去的地方";
+    const list = parsePlaces(currentPlaces());
     list.forEach((p) => {
       const a = document.createElement("a"); a.className = "place"; a.target = "_blank"; a.rel = "noopener"; a.href = gmDir(p.addr);
       const t = document.createElement("strong"); t.textContent = p.name; a.append(t);
@@ -566,10 +590,12 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   }
   function renderTripLine() {
     const el = $("trip-line"); el.textContent = "";
-    el.hidden = !(cfg.trip || cfg.hotel);
+    const on = onTrip(), soon = upcoming();
+    el.hidden = !(on || soon);
     if (el.hidden) return;
+    if (soon) { const s = document.createElement("span"); s.className = "tag"; s.textContent = "即將出發"; el.append(s); }
     const b = document.createElement("b"); b.textContent = cfg.trip || "旅行中"; el.append(b);
-    for (const txt of [cfg.date, cfg.hotel ? "住 " + cfg.hotel : ""]) if (txt) { const s = document.createElement("span"); s.textContent = "· " + txt; el.append(s); }
+    for (const txt of [tripDates(), cfg.hotel ? "住 " + cfg.hotel : ""]) if (txt) { const s = document.createElement("span"); s.textContent = "· " + txt; el.append(s); }
     if (cfg.example) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "範例"; el.append(t); }
   }
   function renderStay() {
@@ -594,7 +620,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   function renderTaxi() {
     const box = $("taxi-cards"); box.textContent = "";
     const cards = [];
-    if (cfg.haddr) cards.push([cfg.hotel, cfg.haddr]);
+    if (hasTrip()) cards.push([cfg.hotel, cfg.haddr]);
     if (cfg.home) cards.push(["我家", cfg.home]);
     cards.forEach(([n, a]) => {
       const c = document.createElement("div"); c.className = "taxi";
@@ -671,7 +697,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   }
 
   /* 設定 */
-  const F = { name: "s-name", home: "s-home", trip: "s-trip", date: "s-date", city: "s-city", hotel: "s-hotel", haddr: "s-haddr", htel: "s-htel", places: "s-places", c1n: "s-c1n", c1p: "s-c1p", c2n: "s-c2n", c2p: "s-c2p", routes: "s-routes" };
+  const F = { name: "s-name", home: "s-home", trip: "s-trip", start: "s-start", end: "s-end", city: "s-city", hotel: "s-hotel", haddr: "s-haddr", htel: "s-htel", places: "s-places", tplaces: "s-tplaces", c1n: "s-c1n", c1p: "s-c1p", c2n: "s-c2n", c2p: "s-c2p", routes: "s-routes" };
   function fill() { for (const k in F) $(F[k]).value = cfg[k] || ""; size(cfg.size); voice(cfg.voice); }
   function voice(v) { cfg.voice = v === "keyboard" ? "keyboard" : "web"; $("voice-web").setAttribute("aria-pressed", String(cfg.voice === "web")); $("voice-kb").setAttribute("aria-pressed", String(cfg.voice === "keyboard")); }
   $("voice-web").addEventListener("click", () => voice("web")); $("voice-kb").addEventListener("click", () => voice("keyboard"));
@@ -717,7 +743,8 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
     $("toast").hidden = false; clearTimeout(tt); tt = setTimeout(() => { $("toast").hidden = true; }, action ? 5000 : 3000);
   }
 
-  apply(); setInterval(tick, 15000);
+  let shownDay = today();
+  apply(); setInterval(() => { if (today() !== shownDay) { shownDay = today(); apply(); } else tick(); }, 15000);
   show(location.hash.slice(1));
 })();
 </script>
