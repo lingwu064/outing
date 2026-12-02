@@ -654,7 +654,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   $("make-link").addEventListener("click", () => {
     const data = {}; for (const k in F) data[k] = cfg[k]; data.size = cfg.size;
     const enc = btoa(unescape(encodeURIComponent(JSON.stringify(data))));
-    copy(location.origin + location.pathname + "?s=" + encodeURIComponent(enc), "已複製連結，用 LINE 傳給長輩");
+    copy(location.origin + location.pathname + "?s=" + encodeURIComponent(enc) + "&openExternalBrowser=1", "已複製連結，用 LINE 傳給長輩");
   });
   function copy(text, ok) {
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast(ok), () => toast("無法複製，請長按文字手動複製"));
