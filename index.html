@@ -1,0 +1,696 @@
+<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#166B5F"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><meta name="mobile-web-app-capable" content="yes"><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}[hidden]{display:none!important}img{max-width:100%}</style></head><body><title>阿嬤出門好幫手</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap">
+<!--
+  頁面目的：讓 85 歲長輩獨自出遊時，不用操作 Google 地圖就能到達目的地、回到住的地方
+  使用者：不熟悉手機操作的銀髮族（Android 手機），設定由家人代填
+  主要任務：1. 用說的問路並開始導航 2. 回住的地方／找廁所
+  最重要資料：「說話問路」區塊與它的回答（佔首屏最大面積）
+  用語待確認：「住的地方」／「住宿」——長輩口語用前者，設定頁給家人看用後者
+-->
+<style>
+/* Layout: 手機單欄、依重要性由上往下；平板以上左欄放問路＋回答，右欄放快速按鈕與地點 */
+:root {
+  --bg: #F4F3EF;
+  --surface: #FFFFFF;
+  --surface-2: #ECEAE4;
+  --ink: #1D2622;
+  --muted: #56615C;
+  --line: #D9D6CE;
+  --accent: #166B5F;
+  --accent-soft: #DCEBE6;
+  --on-accent: #FFFFFF;
+  --danger: #B3261E;
+  --on-danger: #FFFFFF;
+  --note: #FFF4C7;
+  --note-ink: #1D2622;
+  --focus: #E0A100;
+  --shadow: 0 1px 2px rgba(29, 38, 34, .08), 0 4px 12px rgba(29, 38, 34, .06);
+  --r-l: 24px; --r-m: 16px; --r-s: 12px;
+  --s1: 8px; --s2: 16px; --s3: 24px; --s4: 32px;
+  --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", Roboto, system-ui, sans-serif;
+  --fs-body: 20px;
+  --fs-s: .85em; --fs-l: 1.2em; --fs-xl: 1.45em;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121614; --surface: #1D2320; --surface-2: #262D2A; --ink: #EDF1EE; --muted: #A9B4AF; --line: #36403C;
+  --accent: #3FA592; --accent-soft: #1F3A34; --on-accent: #0B1512; --danger: #E5675E; --on-danger: #1A0503;
+  --note: #3A3418; --note-ink: #FFF6D8; --shadow: 0 1px 2px rgba(0,0,0,.4);
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121614; --surface: #1D2320; --surface-2: #262D2A; --ink: #EDF1EE; --muted: #A9B4AF; --line: #36403C;
+  --accent: #3FA592; --accent-soft: #1F3A34; --on-accent: #0B1512; --danger: #E5675E; --on-danger: #1A0503;
+  --note: #3A3418; --note-ink: #FFF6D8; --shadow: 0 1px 2px rgba(0,0,0,.4);
+  color-scheme: dark }
+:root.xl { --fs-body: 24px; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: var(--fs-body); line-height: 1.5; font-weight: 500; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: var(--s2) var(--s4); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: var(--s2); }
+section { display: flex; flex-direction: column; gap: var(--s2); }
+h1, h2, h3, p { margin: 0; }
+
+/* 頁首：摘要一行＋求助 */
+.head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.head-text { min-width: 0; }
+.head h1 { font-size: var(--fs-l); font-weight: 900; line-height: 1.3; }
+.now { color: var(--muted); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
+.help { flex: none; display: inline-flex; align-items: center; gap: var(--s1); min-height: 52px; padding: 0 20px; border-radius: 999px; border: 0; background: var(--danger); color: var(--on-danger); font: inherit; font-weight: 900; cursor: pointer; }
+.help svg { width: 1.2em; height: 1.2em; }
+.trip-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--s1); font-size: var(--fs-s); color: var(--muted); }
+.trip-line b { color: var(--ink); font-weight: 700; }
+.tag { display: inline-block; font-size: .8em; font-weight: 700; border: 1px solid var(--line); color: var(--muted); border-radius: 6px; padding: 0 6px; }
+
+/* 首頁兩欄（平板以上） */
+.home { display: grid; gap: var(--s2); grid-template-columns: 1fr; align-items: start; }
+.col { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+@media (min-width: 760px) {
+  .home { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--s3); }
+  .col-main { position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--s2)); }
+}
+
+/* 問路：最大區塊 */
+.ask { background: var(--surface); border-radius: var(--r-l); padding: var(--s2); display: flex; flex-direction: column; gap: var(--s2); box-shadow: var(--shadow); }
+.ask-label { font-size: var(--fs-xl); font-weight: 900; line-height: 1.3; }
+.mic { display: flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 96px; border-radius: var(--r-l); border: 0; background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-l); font-weight: 900; cursor: pointer; }
+.mic svg { width: 1.6em; height: 1.6em; flex: none; }
+.mic.on { background: var(--danger); color: var(--on-danger); }
+.mic.on svg { animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.15); } }
+.typed { display: grid; grid-template-columns: 1fr auto; gap: var(--s1); }
+.typed button { min-height: 52px; border: 2px solid var(--accent); border-radius: var(--r-s); background: var(--surface); color: var(--accent); font: inherit; font-weight: 900; padding: 0 var(--s2); cursor: pointer; }
+.say-hint { color: var(--muted); font-size: var(--fs-s); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.chip { min-height: 44px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 0 var(--s2); font: inherit; font-size: var(--fs-s); font-weight: 700; cursor: pointer; }
+.answer { border-radius: var(--r-m); background: var(--accent-soft); padding: var(--s2); display: flex; flex-direction: column; gap: var(--s1); }
+.answer .heard { color: var(--muted); font-size: var(--fs-s); overflow-wrap: anywhere; }
+.answer .say { font-size: var(--fs-l); font-weight: 900; line-height: 1.35; overflow-wrap: anywhere; }
+.answer .sub { font-size: var(--fs-s); }
+.answer .btn { margin-top: var(--s1); }
+.answer .other { align-self: flex-start; background: none; border: 0; color: var(--accent); text-decoration: underline; font: inherit; font-size: var(--fs-s); padding: var(--s1) 0; min-height: 44px; cursor: pointer; }
+
+/* 按鈕 */
+.btn { display: flex; align-items: center; justify-content: center; gap: var(--s1); min-height: 56px; padding: 0 var(--s2); border-radius: var(--r-m); font: inherit; font-weight: 900; text-decoration: none; border: 0; cursor: pointer; text-align: center; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.secondary { background: var(--surface); color: var(--ink); border: 2px solid var(--line); }
+.btn.danger { background: var(--danger); color: var(--on-danger); }
+.btn[aria-busy="true"] { opacity: .6; pointer-events: none; }
+.btn svg { width: 1.3em; height: 1.3em; flex: none; }
+
+/* 快速按鈕 2×2 */
+.quick { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s1); }
+.q { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: var(--s1); min-height: 112px; padding: var(--s2); border-radius: var(--r-m); background: var(--surface); color: var(--ink); text-decoration: none; border: 0; font: inherit; text-align: left; cursor: pointer; box-shadow: var(--shadow); min-width: 0; }
+.q svg { width: 1.8em; height: 1.8em; color: var(--accent); }
+.q strong { font-size: 1.05em; font-weight: 900; line-height: 1.25; }
+.q small { display: block; font-size: .75em; color: var(--muted); font-weight: 500; overflow-wrap: anywhere; }
+.q.main { background: var(--accent); color: var(--on-accent); }
+.q.main svg, .q.main small { color: var(--on-accent); }
+
+/* 區塊標題 */
+.h { font-size: 1.05em; font-weight: 900; }
+.block { display: flex; flex-direction: column; gap: var(--s1); }
+
+/* 想去的地方 */
+.places { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s1); }
+.place { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; min-height: 84px; padding: 12px var(--s2); border-radius: var(--r-m); background: var(--surface); text-decoration: none; color: var(--ink); min-width: 0; box-shadow: var(--shadow); }
+.place strong { font-weight: 900; line-height: 1.3; overflow-wrap: anywhere; }
+.place small { font-size: .75em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place span { font-size: .8em; font-weight: 700; color: var(--accent); }
+.empty { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-s); padding: var(--s1) 0; }
+
+/* 其他功能：清單列 */
+.list { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--r-m); box-shadow: var(--shadow); overflow: hidden; }
+.li { display: flex; align-items: center; gap: var(--s2); min-height: 60px; padding: 0 var(--s2); color: var(--ink); text-decoration: none; background: none; border: 0; font: inherit; font-weight: 700; text-align: left; cursor: pointer; width: 100%; }
+.li + .li { border-top: 1px solid var(--line); }
+.li svg { width: 1.4em; height: 1.4em; color: var(--accent); flex: none; }
+.li span { flex: 1; min-width: 0; }
+.li small { color: var(--muted); font-weight: 500; font-size: .8em; }
+.li::after { content: "›"; color: var(--muted); font-size: 1.3em; }
+
+.settings-link { align-self: center; background: none; border: 0; color: var(--muted); font: inherit; font-size: var(--fs-s); text-decoration: underline; cursor: pointer; min-height: 48px; padding: 0 var(--s2); }
+
+/* 子畫面 */
+.sub-head { display: flex; align-items: center; gap: var(--s2); }
+.back { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 var(--s2) 0 12px; background: var(--surface); color: var(--ink); border: 0; border-radius: 999px; font: inherit; font-weight: 700; cursor: pointer; box-shadow: var(--shadow); }
+.title { font-size: var(--fs-xl); font-weight: 900; line-height: 1.3; }
+.narrow { max-width: 640px; width: 100%; margin: 0 auto; }
+.calm { font-size: 1.05em; }
+.hint { color: var(--muted); font-size: var(--fs-s); }
+.step { display: flex; gap: var(--s2); align-items: flex-start; background: var(--surface); border-radius: var(--r-m); padding: var(--s2); box-shadow: var(--shadow); }
+.step .n { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 900; }
+.step > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s1); }
+
+.taxi { background: var(--note); color: var(--note-ink); border-radius: var(--r-l); padding: var(--s3) var(--s2); display: flex; flex-direction: column; gap: var(--s1); }
+.taxi .lead { font-weight: 700; }
+.taxi .nm { font-size: var(--fs-l); font-weight: 900; }
+.taxi .addr { font-size: 1.8em; font-weight: 900; line-height: 1.3; overflow-wrap: anywhere; }
+.taxi .tel { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.card { background: var(--surface); border-radius: var(--r-m); padding: var(--s2); display: flex; flex-direction: column; gap: var(--s2); box-shadow: var(--shadow); }
+.row { display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--s1); align-items: end; }
+label { display: flex; flex-direction: column; gap: 6px; font-weight: 700; min-width: 0; }
+select, input, textarea { font: inherit; font-size: 1em; min-height: 52px; padding: 10px 12px; border-radius: var(--r-s); border: 2px solid var(--line); background: var(--surface); color: var(--ink); width: 100%; min-width: 0; }
+textarea { min-height: 0; }
+.swap { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
+.swap svg { width: 24px; height: 24px; }
+
+.person { display: flex; flex-direction: column; gap: var(--s1); }
+.bignum { font-size: 1.8em; font-weight: 900; letter-spacing: .02em; font-variant-numeric: tabular-nums; user-select: all; overflow-wrap: anywhere; }
+
+fieldset { border: 0; border-radius: var(--r-m); padding: var(--s2); margin: 0; display: flex; flex-direction: column; gap: 12px; background: var(--surface); min-width: 0; box-shadow: var(--shadow); }
+legend { float: left; width: 100%; font-weight: 900; padding: 0; margin-bottom: 4px; }
+legend + * { clear: both; }
+.size { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s1); }
+.size .btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.set-grid { display: grid; gap: var(--s2); grid-template-columns: 1fr; }
+@media (min-width: 760px) { .set-grid { grid-template-columns: 1fr 1fr; } .set-grid .wide { grid-column: 1 / -1; } }
+
+.toast { position: fixed; left: 50%; bottom: calc(var(--s3) + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: var(--s2); background: var(--ink); color: var(--bg); padding: 12px 12px 12px 20px; border-radius: var(--r-m); font-weight: 700; width: max-content; max-width: calc(100% - 32px); z-index: 5; }
+.toast button { background: none; border: 0; color: var(--accent-soft); font: inherit; font-weight: 900; min-height: 44px; padding: 0 var(--s1); cursor: pointer; }
+.toast button[hidden] { display: none; }
+
+a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 359px) { .quick, .places { grid-template-columns: 1fr; } .row { grid-template-columns: 1fr; } .swap { justify-self: center; } }
+@media (prefers-reduced-motion: reduce) { .mic.on svg { animation: none; } }
+</style>
+
+<div class="wrap">
+
+  <!-- 首頁 -->
+  <section id="v-home" aria-label="首頁">
+    <header class="head">
+      <div class="head-text">
+        <h1 id="hello">出門好幫手</h1>
+        <p class="now" id="now"></p>
+      </div>
+      <button class="help" data-go="lost">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+        求助
+      </button>
+    </header>
+    <p class="trip-line" id="trip-line" hidden></p>
+
+    <div class="home">
+      <div class="col col-main">
+        <div class="ask">
+          <p class="ask-label" id="ask-label">想去哪裡、想找什麼？</p>
+          <button class="mic" id="mic">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
+            <span id="mic-txt">按這裡說話</span>
+          </button>
+          <form class="typed" id="typed">
+            <input id="q" placeholder="例如：帶我去彩虹眷村" autocomplete="off" enterkeyhint="search" aria-label="打字問路">
+            <button type="submit">查詢</button>
+          </form>
+          <div class="answer" id="answer" hidden aria-live="polite">
+            <p class="heard" id="heard"></p>
+            <p class="say" id="say"></p>
+            <p class="sub" id="sub" hidden></p>
+            <a class="btn primary" id="act" target="_blank" rel="noopener"></a>
+            <button class="other" id="other" hidden></button>
+          </div>
+          <p class="say-hint" id="say-hint">可以這樣說</p>
+          <div class="chips" id="chips"></div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="quick" id="quick">
+          <a class="q main" id="go-stay" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>
+            <div><strong id="stay-title">回住的地方</strong><small id="stay-sub"></small></div>
+          </a>
+          <a class="q" id="go-wc" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="4.5" r="2"/><path d="M7 8v7M4 10.5h6M5.5 21l1-6M8.5 21l-1-6"/><circle cx="17" cy="4.5" r="2"/><path d="M17 8l-3.5 9h7L17 8zM15.5 17v4M18.5 17v4"/></svg>
+            <div><strong>找廁所</strong><small>附近最近的</small></div>
+          </a>
+          <button class="q" id="here">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+            <div><strong id="here-title">記住這裡</strong><small id="here-sub">下車、進景點前按</small></div>
+          </button>
+          <a class="q" id="go-pin" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M8 12l2-4 4 1 2 3 3 1M10 8l-1 6"/></svg>
+            <div><strong>走回去</strong><small id="pin-sub">還沒記住地方</small></div>
+          </a>
+        </div>
+
+        <div class="block">
+          <h2 class="h" id="places-h">這趟想去的地方</h2>
+          <div class="places" id="places"></div>
+        </div>
+
+        <div class="block">
+          <h2 class="h">其他</h2>
+          <div class="list">
+            <button class="li" data-go="train">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="15" rx="3"/><path d="M5 10h14M9 13.5h.01M15 13.5h.01M8 17l-2 5M16 17l2 5M7 22h10"/></svg>
+              <span>坐火車<br><small>查班次</small></span>
+            </button>
+            <button class="li" data-go="taxi">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M6 17v3M18 17v3M4 13l2-6h12l2 6v4H4z"/><path d="M9 7l1-3h4l1 3"/></svg>
+              <span>坐計程車<br><small>給司機看地址</small></span>
+            </button>
+            <a class="li" id="go-home" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>
+              <span>回家<br><small id="home-sub"></small></span>
+            </a>
+            <button class="li" data-go="call">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3H5a2 2 0 0 0-2 2c0 9 7 16 16 16a2 2 0 0 0 2-2v-2l-4.5-2-2 2c-2.5-1-4.5-3-5.5-5.5l2-2L9 3z"/></svg>
+              <span>打電話<br><small>家人、住的地方</small></span>
+            </button>
+          </div>
+        </div>
+        <button class="settings-link" data-go="settings">家人設定</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 求助 -->
+  <section id="v-lost" class="narrow" hidden aria-labelledby="t-lost">
+    <div class="sub-head"><button class="back" data-go="home">‹ 首頁</button></div>
+    <h2 class="title" id="t-lost">找不到路</h2>
+    <p class="calm">先找地方坐下，照順序做。</p>
+    <div class="step"><span class="n">1</span><div>
+      <p class="calm"><b>打給家人</b>，說旁邊的招牌、店名</p>
+      <button class="btn primary" data-go="call">打電話</button>
+    </div></div>
+    <div class="step"><span class="n">2</span><div>
+      <p class="calm"><b>傳位置給家人</b>，家人就知道在哪</p>
+      <button class="btn secondary" id="share-loc">傳我的位置</button>
+      <p class="hint" id="share-hint">按下去後選 LINE，再選家人</p>
+    </div></div>
+    <div class="step"><span class="n">3</span><div>
+      <p class="calm"><b>坐計程車</b>，把手機給司機看</p>
+      <button class="btn secondary" data-go="taxi">給司機看地址</button>
+    </div></div>
+    <p class="hint">也可以走進便利商店或派出所請人幫忙。很不舒服請撥 119。</p>
+  </section>
+
+  <!-- 給司機看 -->
+  <section id="v-taxi" class="narrow" hidden aria-labelledby="t-taxi">
+    <div class="sub-head"><button class="back" data-go="home">‹ 首頁</button></div>
+    <h2 class="title" id="t-taxi">給司機看</h2>
+    <div id="taxi-cards" style="display:flex;flex-direction:column;gap:16px"></div>
+    <p class="hint">把手機轉給司機看</p>
+  </section>
+
+  <!-- 火車 -->
+  <section id="v-train" class="narrow" hidden aria-labelledby="t-train">
+    <div class="sub-head"><button class="back" data-go="home">‹ 首頁</button></div>
+    <h2 class="title" id="t-train">坐火車</h2>
+    <div class="block">
+      <h3 class="h">常坐的路線</h3>
+      <div class="list" id="routes"></div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <label for="from">出發站<select id="from"></select></label>
+        <button class="swap" id="swap" aria-label="出發站和到達站對調"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg></button>
+        <label for="to">到達站<select id="to"></select></label>
+      </div>
+      <a class="btn primary" id="go-train" target="_blank" rel="noopener">查下一班車</a>
+    </div>
+    <div class="list">
+      <a class="li" href="https://tip.railway.gov.tw/tra-tip-web/tip/tip001/tip112/gobytime" target="_blank" rel="noopener"><span>台鐵官網時刻表</span></a>
+      <a class="li" href="https://www.thsrc.com.tw/ArticleContent/a3b630bb-1066-4352-a1ef-58c7b4e8ef7c" target="_blank" rel="noopener"><span>高鐵官網時刻表</span></a>
+    </div>
+  </section>
+
+  <!-- 打電話 -->
+  <section id="v-call" class="narrow" hidden aria-labelledby="t-call">
+    <div class="sub-head"><button class="back" data-go="home">‹ 首頁</button></div>
+    <h2 class="title" id="t-call">打電話</h2>
+    <div id="people" style="display:flex;flex-direction:column;gap:16px"></div>
+    <div class="card person"><p><b>緊急</b>　救護車、火災</p><p class="bignum">119</p><p class="hint">報案撥 110</p></div>
+  </section>
+
+  <!-- 家人設定 -->
+  <section id="v-settings" hidden aria-labelledby="t-set">
+    <div class="sub-head"><button class="back" data-go="home">‹ 首頁</button></div>
+    <h2 class="title" id="t-set">家人設定</h2>
+    <p class="hint">資料只存在這支手機</p>
+    <div class="set-grid">
+      <fieldset><legend>長輩</legend>
+        <label for="s-name">稱呼<input id="s-name" placeholder="例如：阿嬤"></label>
+        <label for="s-home">家的地址<input id="s-home" placeholder="例如：臺北市中正區北平西路 3 號"></label>
+      </fieldset>
+      <fieldset><legend>這趟旅行（沒有旅行就留空）</legend>
+        <label for="s-trip">旅行名稱<input id="s-trip" placeholder="例如：台中三天兩夜"></label>
+        <label for="s-date">日期<input id="s-date" placeholder="例如：2026/12/10 – 12/12"></label>
+        <label for="s-city">城市<input id="s-city" placeholder="例如：台中"></label>
+        <p class="hint">說地名時，會先找這個城市</p>
+      </fieldset>
+      <fieldset><legend>住宿</legend>
+        <label for="s-hotel">名稱<input id="s-hotel"></label>
+        <label for="s-haddr">地址<input id="s-haddr"></label>
+        <label for="s-htel">電話<input id="s-htel" type="tel" inputmode="tel" placeholder="例如：04-2222-0000"></label>
+      </fieldset>
+      <fieldset><legend>家人電話</legend>
+        <label for="s-c1n">家人 1 稱呼<input id="s-c1n" placeholder="例如：女兒"></label>
+        <label for="s-c1p">家人 1 電話<input id="s-c1p" type="tel" inputmode="tel" placeholder="例如：0912-345-678"></label>
+        <label for="s-c2n">家人 2 稱呼<input id="s-c2n"></label>
+        <label for="s-c2p">家人 2 電話<input id="s-c2p" type="tel" inputmode="tel"></label>
+      </fieldset>
+      <fieldset class="wide"><legend>想去的地方</legend>
+        <label for="s-places">一行一個，有地址用「｜」隔開<textarea id="s-places" rows="5" placeholder="彩虹眷村&#10;女兒家｜臺中市西區民權路 100 號"></textarea></label>
+      </fieldset>
+      <fieldset><legend>常坐的火車路線</legend>
+        <label for="s-routes">一行一條<textarea id="s-routes" rows="3" placeholder="臺北-臺中"></textarea></label>
+      </fieldset>
+      <fieldset><legend>字的大小</legend>
+        <div class="size"><button class="btn secondary" id="size-l" aria-pressed="true">大</button><button class="btn secondary" id="size-xl" aria-pressed="false">特大</button></div>
+      </fieldset>
+    </div>
+    <button class="btn primary" id="save">儲存</button>
+    <button class="btn secondary" id="make-link">複製設定連結</button>
+    <p class="hint">儲存後複製連結，用 LINE 傳給長輩，點開就套用。網站需放在自己的網址才能使用。</p>
+  </section>
+</div>
+<div class="toast" id="toast" role="status" hidden><span id="toast-msg"></span><button id="toast-act" hidden></button></div>
+
+<script>
+(function () {
+  const STATIONS = ["基隆","七堵","汐止","南港","松山","臺北","萬華","板橋","樹林","桃園","中壢","新竹","竹北","苗栗","豐原","臺中","新烏日","彰化","員林","斗六","嘉義","新營","臺南","岡山","新左營","高雄","屏東","潮州","宜蘭","羅東","蘇澳新","花蓮","玉里","臺東","瑞芳","十分","平溪","集集","車埕","內灣"];
+  const EXAMPLE = {
+    name: "阿嬤", home: "臺北市中正區北平西路 3 號",
+    trip: "台中三天兩夜", date: "2026/12/10 – 12/12", city: "台中",
+    hotel: "台中車站旁的飯店", haddr: "臺中市中區建國路 172 號", htel: "04-2222-0000",
+    places: "彩虹眷村\n審計新村\n第二市場\n高美濕地",
+    c1n: "女兒", c1p: "0912-345-678", c2n: "", c2p: "",
+    routes: "臺北-臺中\n臺中-臺北", size: "l", pin: "", pinAt: "", example: true
+  };
+  const KEY = "ama-outing-v5";
+  let cfg = Object.assign({}, EXAMPLE);
+  try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
+  try {
+    const s = new URLSearchParams(location.search).get("s");
+    if (s) { Object.assign(cfg, JSON.parse(decodeURIComponent(escape(atob(s)))), { example: false }); save(true); history.replaceState(null, "", location.pathname); }
+  } catch (e) {}
+
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, "0");
+  const hm = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());
+  const gmSearch = (q) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);
+  const gmDir = (dest, mode) => "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(dest) + "&travelmode=" + (mode || "transit");
+  const gmTrain = (a, b) => "https://www.google.com/maps/dir/?api=1&origin=" + encodeURIComponent(a + "車站") + "&destination=" + encodeURIComponent(b + "車站") + "&travelmode=transit";
+  const tw = (s) => (s || "").replace(/台/g, "臺");
+  const tel = (p) => "tel:" + (p || "").replace(/[^\d+]/g, "");
+  function withCity(x) { const c = cfg.city; if (!c || /[市縣].*[區鄉鎮]|[路街巷]|號/.test(x) || tw(x).includes(tw(c))) return x; return c + " " + x; }
+  function save(quiet) { try { localStorage.setItem(KEY, JSON.stringify(cfg)); return true; } catch (e) { if (!quiet) toast("這支手機無法儲存，關閉後設定會消失"); return false; } }
+  const hasTrip = () => !!cfg.haddr;
+
+  function tick() {
+    const d = new Date();
+    $("now").textContent = (d.getMonth() + 1) + " 月 " + d.getDate() + " 日（" + "日一二三四五六"[d.getDay()] + "）" + hm(d);
+  }
+
+  /* ---------- 聽懂一句話 ---------- */
+  const GENERIC = /^(那邊|那裡|這裡)?(廁所|洗手間|化妝室|吃飯|吃東西|吃|餐廳|美食|咖啡廳?|藥局|藥房|醫院|診所|便利商店|超商|車站|火車站|高鐵站?|火車|飯店|旅館|民宿|酒店|住的地方|家|哪裡|哪)$/;
+  function understand(raw) {
+    const t = raw.replace(/[，。！？、,.!?\s]/g, "").replace(/^(請你?|麻煩你?)?/, "");
+    if (!t) return null;
+    if (/迷路|找不到路|走丟|不知道.*在哪/.test(t)) return { view: "lost", say: "照順序做，先打給家人" };
+    if (/打(電話)?給|打電話|聯絡/.test(t)) return { view: "call", say: "選要打給誰" };
+    if (/計程車|小黃|司機/.test(t)) return { view: "taxi", say: "把手機給司機看" };
+    if (/火車|高鐵|台鐵|臺鐵|班車|幾點的車|坐車回/.test(t)) {
+      const to = STATIONS.slice().sort((a, b) => b.length - a.length).find((s) => tw(t).includes(s));
+      return { view: "train", say: to ? "已選好到達站：" + to : "選出發站和到達站", to: to };
+    }
+    let dest = null;
+    const m = t.match(/(?:帶我去|我要去|我想去|要怎麼去|怎麼去|要去|想去|去|到)(.+?)(?:要怎麼走|怎麼走|怎麼去|在哪裡|在哪)?$/) || t.match(/^(.+?)(?:要怎麼走|怎麼走|怎麼去|在哪裡|在哪)$/);
+    if (m) dest = m[1].replace(/^(我|阿嬤)/, "").replace(/(啦|啊|喔|好了|吧|一下)$/, "");
+    if (dest && !GENERIC.test(dest) && !/^回/.test(dest)) return goTo(dest);
+    if (/飯店|旅館|民宿|酒店|住的地方|住宿|旅社|房間/.test(t)) {
+      if (!cfg.haddr) return { say: "還沒設定住的地方", sub: "請家人在「家人設定」填寫" };
+      return { say: "回「" + (cfg.hotel || "住的地方") + "」", sub: cfg.haddr, href: gmDir(cfg.haddr), label: "開始帶路" };
+    }
+    if (/回家/.test(t)) {
+      if (!cfg.home) return { say: "還沒設定家的地址", sub: "請家人在「家人設定」填寫" };
+      return { say: "回家", sub: "地圖會列出要坐的車", href: gmDir(cfg.home), label: "開始帶路" };
+    }
+    if (/廁所|洗手間|化妝室|尿尿|大號|小號/.test(t)) return { say: "附近的廁所", sub: "選最近的一間，再按「路線」", href: gmSearch("公共廁所"), label: "看附近的廁所" };
+    if (/藥局|藥房|醫院|診所|不舒服|看醫生|暈|痛|受傷|跌倒/.test(t)) { const drug = /藥/.test(t); return { say: drug ? "附近的藥局" : "附近的醫院、診所", sub: "很不舒服請撥 119", href: gmSearch(drug ? "藥局" : "醫院 診所"), label: drug ? "看附近的藥局" : "看附近的醫院" }; }
+    if (/便利商店|超商|7-?11|小七|全家|萊爾富/.test(t)) return { say: "附近的便利商店", href: gmSearch("便利商店"), label: "看附近的便利商店" };
+    if (/咖啡|休息|坐一下|喝茶|喝東西/.test(t)) return { say: "附近可以坐下休息的地方", href: gmSearch("咖啡廳"), label: "看附近的咖啡廳" };
+    if (/吃|餐廳|美食|小吃|肚子餓|午餐|晚餐|早餐/.test(t)) {
+      const kind = (t.match(/(牛肉麵|小籠包|火鍋|素食|稀飯|粥|太陽餅|水餃|便當|滷肉飯|雞肉飯|豆花|肉圓)/) || [])[1];
+      return { say: "附近" + (kind ? "的" + kind : "好吃的"), sub: "星星多、評論多的比較好", href: gmSearch(kind || "美食 小吃"), label: "看附近" + (kind ? "的" + kind : "的餐廳") };
+    }
+    if (t.length <= 10 && !/[我你嗎呢什麼怎]/.test(t)) return goTo(t);
+    return { say: "在地圖上找「" + t + "」", href: gmSearch(withCity(t)), label: "看地圖" };
+  }
+  function goTo(dest) {
+    const saved = parsePlaces().find((p) => tw(p.name) === tw(dest) || tw(dest).includes(tw(p.name)));
+    return { say: "去「" + (saved ? saved.name : dest) + "」", sub: "地圖會列出怎麼坐車、怎麼走", href: gmDir(saved ? saved.addr : withCity(dest)), label: "開始帶路", alt: { text: "不是這裡，改看地圖搜尋結果", href: gmSearch(withCity(dest)) } };
+  }
+
+  function speak(text) {
+    try {
+      if (!("speechSynthesis" in window)) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text); u.lang = "zh-TW"; u.rate = .9;
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  function answer(raw) {
+    const r = understand(raw);
+    if (!r) return;
+    $("q").value = "";
+    if (r.view) {
+      if (r.to) { $("to").value = r.to; if ($("from").value === r.to) $("from").value = r.to === "臺北" ? "臺中" : "臺北"; trainLink(); }
+      show(r.view); toast(r.say); speak(r.say); return;
+    }
+    $("answer").hidden = false;
+    $("heard").textContent = "「" + raw + "」";
+    $("say").textContent = r.say;
+    $("sub").hidden = !r.sub; $("sub").textContent = r.sub || "";
+    $("act").hidden = !r.href;
+    if (r.href) { $("act").href = r.href; $("act").textContent = r.label; }
+    $("other").hidden = !r.alt;
+    if (r.alt) { $("other").textContent = r.alt.text; $("other").onclick = () => { location.href = r.alt.href; }; }
+    speak(r.say);
+  }
+  window.__understand = understand;
+
+  $("typed").addEventListener("submit", (e) => { e.preventDefault(); const v = $("q").value.trim(); if (v) answer(v); else $("q").focus(); });
+
+  /* 語音（Android Chrome 支援） */
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, listening = false;
+  function micState(on, txt) { listening = on; $("mic").classList.toggle("on", on); $("mic-txt").textContent = txt || (on ? "正在聽，說完會自動停" : "按這裡說話"); }
+  function fallbackTyping(msg) {
+    micState(false);
+    $("say-hint").textContent = msg || "按上面的輸入框，再按鍵盤上的麥克風說話";
+    $("q").focus();
+  }
+  $("mic").addEventListener("click", () => {
+    if (!SR) return fallbackTyping();
+    if (listening && rec) { rec.stop(); return; }
+    try {
+      rec = new SR(); rec.lang = "zh-TW"; rec.interimResults = true; rec.maxAlternatives = 1;
+      let finalText = "";
+      rec.onresult = (e) => {
+        let txt = ""; for (let i = 0; i < e.results.length; i++) { txt += e.results[i][0].transcript; if (e.results[i].isFinal) finalText = txt; }
+        $("q").value = txt;
+      };
+      rec.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") fallbackTyping("麥克風未開放。按上面的輸入框，用鍵盤上的麥克風說話");
+        else if (e.error === "no-speech") micState(false, "沒聽到聲音，再按一次");
+        else if (e.error === "network") fallbackTyping("語音需要網路。按上面的輸入框打字");
+        else micState(false);
+      };
+      rec.onend = () => { const v = (finalText || $("q").value).trim(); micState(false); if (v) answer(v); };
+      rec.start(); micState(true);
+    } catch (e) { fallbackTyping(); }
+  });
+
+  function renderChips() {
+    const box = $("chips"); box.textContent = "";
+    const ideas = [];
+    if (hasTrip()) ideas.push("回飯店");
+    const first = parsePlaces()[0];
+    if (first) ideas.push("帶我去" + first.name);
+    ideas.push("附近廁所", "附近好吃的");
+    ideas.forEach((x) => { const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = "「" + x + "」"; b.addEventListener("click", () => answer(x)); box.appendChild(b); });
+  }
+
+  /* ---------- 首頁其他區塊 ---------- */
+  function parsePlaces() {
+    return (cfg.places || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+      const [n, a] = l.split(/[｜|]/).map((s) => s.trim());
+      return { name: n, addr: a || withCity(n), raw: a || "" };
+    }).filter((p) => p.name);
+  }
+  function renderPlaces() {
+    const box = $("places"); box.textContent = "";
+    $("places-h").textContent = hasTrip() ? "這趟想去的地方" : "常去的地方";
+    const list = parsePlaces();
+    list.forEach((p) => {
+      const a = document.createElement("a"); a.className = "place"; a.target = "_blank"; a.rel = "noopener"; a.href = gmDir(p.addr);
+      const t = document.createElement("strong"); t.textContent = p.name; a.append(t);
+      if (p.raw) { const s = document.createElement("small"); s.textContent = p.raw; s.title = p.raw; a.append(s); }
+      const go = document.createElement("span"); go.textContent = "帶我去"; a.append(go);
+      box.appendChild(a);
+    });
+    if (!list.length) {
+      const p = document.createElement("p"); p.className = "empty"; p.textContent = "尚未設定地點。請家人在「家人設定」新增，或直接用說的。"; box.appendChild(p);
+    }
+  }
+  function renderTripLine() {
+    const el = $("trip-line"); el.textContent = "";
+    el.hidden = !(cfg.trip || cfg.hotel);
+    if (el.hidden) return;
+    const b = document.createElement("b"); b.textContent = cfg.trip || "旅行中"; el.append(b);
+    for (const txt of [cfg.date, cfg.hotel ? "住 " + cfg.hotel : ""]) if (txt) { const s = document.createElement("span"); s.textContent = "· " + txt; el.append(s); }
+    if (cfg.example) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "範例"; el.append(t); }
+  }
+  function renderStay() {
+    if (hasTrip()) {
+      $("stay-title").textContent = "回住的地方"; $("stay-sub").textContent = cfg.hotel || cfg.haddr;
+      $("go-stay").href = gmDir(cfg.haddr);
+    } else {
+      $("stay-title").textContent = "回家"; $("stay-sub").textContent = cfg.home ? "" : "尚未設定地址";
+      $("go-stay").href = cfg.home ? gmDir(cfg.home) : "#settings";
+    }
+    $("go-home").href = cfg.home ? gmDir(cfg.home) : "#settings";
+    $("home-sub").textContent = cfg.home ? "坐車回家" : "尚未設定地址";  }
+  function renderPin() {
+    if (cfg.pin) {
+      $("here-title").textContent = "改記這裡"; $("here-sub").textContent = "會取代 " + cfg.pinAt + " 記的位置";
+      $("pin-sub").textContent = "回到 " + cfg.pinAt + " 記住的位置"; $("go-pin").href = gmDir(cfg.pin, "walking");
+    } else {
+      $("here-title").textContent = "記住這裡"; $("here-sub").textContent = "下車、進景點前按";
+      $("pin-sub").textContent = "還沒記住地方"; $("go-pin").href = "#nopin";
+    }
+  }
+  function renderTaxi() {
+    const box = $("taxi-cards"); box.textContent = "";
+    const cards = [];
+    if (cfg.haddr) cards.push([cfg.hotel, cfg.haddr]);
+    if (cfg.home) cards.push(["我家", cfg.home]);
+    cards.forEach(([n, a]) => {
+      const c = document.createElement("div"); c.className = "taxi";
+      const l = document.createElement("p"); l.className = "lead"; l.textContent = "司機您好，請載我到";
+      c.append(l);
+      if (n) { const nm = document.createElement("p"); nm.className = "nm"; nm.textContent = n; c.append(nm); }
+      const ad = document.createElement("p"); ad.className = "addr"; ad.textContent = a; c.append(ad);
+      if (cfg.c1p) { const t = document.createElement("p"); t.className = "tel"; t.textContent = "家人電話 " + cfg.c1p; c.append(t); }
+      box.appendChild(c);
+    });
+    if (!cards.length) { const p = document.createElement("p"); p.className = "hint"; p.textContent = "尚未設定地址。請家人在「家人設定」填寫。"; box.appendChild(p); }
+  }
+
+  function apply() {
+    document.documentElement.classList.toggle("xl", cfg.size === "xl");
+    $("hello").textContent = cfg.name ? cfg.name + "的出門好幫手" : "出門好幫手";
+    $("go-wc").href = gmSearch("公共廁所");
+    renderTripLine(); renderStay(); renderPin(); renderPlaces(); renderChips(); renderTaxi(); renderRoutes(); renderPeople(); trainLink(); tick();
+  }
+
+  /* 位置 */
+  function locate() {
+    return new Promise((res, rej) => {
+      if (!navigator.geolocation) return rej();
+      navigator.geolocation.getCurrentPosition((p) => res(p.coords.latitude.toFixed(6) + "," + p.coords.longitude.toFixed(6)), rej, { enableHighAccuracy: true, timeout: 12000 });
+    });
+  }
+  $("here").addEventListener("click", () => {
+    const btn = $("here"); btn.setAttribute("aria-busy", "true"); $("here-sub").textContent = "正在取得位置…";
+    locate().then((ll) => {
+      const prev = { pin: cfg.pin, pinAt: cfg.pinAt };
+      cfg.pin = ll; cfg.pinAt = hm(new Date()); save(); renderPin();
+      toast("已記住這個位置", prev.pin ? { label: "復原", fn: () => { Object.assign(cfg, prev); save(); renderPin(); } } : null);
+    }, () => { renderPin(); toast("無法取得位置，請開啟手機的「定位」"); })
+      .finally(() => btn.removeAttribute("aria-busy"));
+  });
+  $("share-loc").addEventListener("click", () => {
+    const btn = $("share-loc"); btn.setAttribute("aria-busy", "true"); $("share-hint").textContent = "正在取得位置…";
+    locate().then((ll) => {
+      const text = (cfg.name || "我") + "在這裡 https://www.google.com/maps/search/?api=1&query=" + ll;
+      if (navigator.share) return navigator.share({ text }).then(() => { $("share-hint").textContent = "已開啟分享，選家人就會傳出"; }, () => { $("share-hint").textContent = "沒有傳出，可以再按一次"; });
+      copy(text, "已複製位置，到 LINE 貼給家人");
+    }, () => { $("share-hint").textContent = "無法取得位置。改用 LINE：按「＋」→「位置資訊」→「分享」"; })
+      .finally(() => btn.removeAttribute("aria-busy"));
+  });
+
+  /* 火車 */
+  for (const id of ["from", "to"]) STATIONS.forEach((s) => { const o = document.createElement("option"); o.value = s; o.textContent = s; $(id).appendChild(o); });
+  $("from").value = "臺北"; $("to").value = "臺中";
+  function trainLink() { $("go-train").href = gmTrain($("from").value, $("to").value); }
+  $("from").addEventListener("change", trainLink); $("to").addEventListener("change", trainLink);
+  $("swap").addEventListener("click", () => { const f = $("from").value; $("from").value = $("to").value; $("to").value = f; trainLink(); });
+  function renderRoutes() {
+    const box = $("routes"); box.textContent = "";
+    const list = (cfg.routes || "").split("\n").map((l) => l.split(/[-－→>到]/).map((s) => s.trim())).filter((p) => p.length === 2 && p[0] && p[1]);
+    list.forEach(([a, b]) => {
+      const el = document.createElement("a"); el.className = "li"; el.target = "_blank"; el.rel = "noopener"; el.href = gmTrain(a, b);
+      const s = document.createElement("span"); s.textContent = a + " → " + b; el.append(s); box.appendChild(el);
+    });
+    if (!list.length) { const p = document.createElement("p"); p.className = "hint"; p.style.padding = "16px"; p.textContent = "尚未設定常坐的路線"; box.appendChild(p); }
+  }
+
+  /* 電話 */
+  function renderPeople() {
+    const box = $("people"); box.textContent = "";
+    [[cfg.c1n, cfg.c1p], [cfg.c2n, cfg.c2p], [cfg.htel ? (cfg.hotel || "住的地方") : "", cfg.htel]].filter((x) => x[1]).forEach(([n, p]) => {
+      const card = document.createElement("div"); card.className = "card person";
+      const who = document.createElement("p"); const b = document.createElement("b"); b.textContent = n || "家人"; who.append(b);
+      const num = document.createElement("p"); num.className = "bignum"; num.textContent = p;
+      const call = document.createElement("a"); call.className = "btn primary"; call.href = tel(p); call.textContent = "撥打給" + (n || "家人");
+      card.append(who, num, call); box.appendChild(card);
+    });
+    if (!box.children.length) { const p = document.createElement("p"); p.className = "hint"; p.textContent = "尚未設定電話。請家人在「家人設定」填寫。"; box.appendChild(p); }
+  }
+
+  /* 設定 */
+  const F = { name: "s-name", home: "s-home", trip: "s-trip", date: "s-date", city: "s-city", hotel: "s-hotel", haddr: "s-haddr", htel: "s-htel", places: "s-places", c1n: "s-c1n", c1p: "s-c1p", c2n: "s-c2n", c2p: "s-c2p", routes: "s-routes" };
+  function fill() { for (const k in F) $(F[k]).value = cfg[k] || ""; size(cfg.size); }
+  function size(s) { cfg.size = s; $("size-l").setAttribute("aria-pressed", String(s !== "xl")); $("size-xl").setAttribute("aria-pressed", String(s === "xl")); document.documentElement.classList.toggle("xl", s === "xl"); }
+  $("size-l").addEventListener("click", () => size("l")); $("size-xl").addEventListener("click", () => size("xl"));
+  $("save").addEventListener("click", () => {
+    for (const k in F) cfg[k] = $(F[k]).value.trim();
+    cfg.example = false;
+    if (save()) toast("已儲存");
+    apply(); show("home");
+  });
+  $("make-link").addEventListener("click", () => {
+    const data = {}; for (const k in F) data[k] = cfg[k]; data.size = cfg.size;
+    const enc = btoa(unescape(encodeURIComponent(JSON.stringify(data))));
+    copy(location.origin + location.pathname + "?s=" + enc, "已複製連結，用 LINE 傳給長輩");
+  });
+  function copy(text, ok) {
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast(ok), () => toast("無法複製，請長按文字手動複製"));
+    else toast("無法複製，請長按文字手動複製");
+  }
+
+  /* 畫面切換 */
+  const VIEWS = ["home", "lost", "taxi", "train", "call", "settings"];
+  function show(v) {
+    if (!VIEWS.includes(v)) v = "home";
+    VIEWS.forEach((x) => { $("v-" + x).hidden = x !== v; });
+    if (v === "settings") fill();
+    try { history.replaceState(null, "", v === "home" ? location.pathname + location.search : "#" + v); } catch (e) {}
+    window.scrollTo(0, 0);
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-go]"); if (t) { e.preventDefault(); show(t.dataset.go); return; }
+    const a = e.target.closest('a[href="#settings"]'); if (a) { e.preventDefault(); show("settings"); toast("請先填寫地址"); return; }
+    const np = e.target.closest('a[href="#nopin"]'); if (np) { e.preventDefault(); toast("先按「記住這裡」"); }
+  });
+  window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+
+  let tt;
+  function toast(msg, action) {
+    $("toast-msg").textContent = msg;
+    const b = $("toast-act"); b.hidden = !action;
+    if (action) { b.textContent = action.label; b.onclick = () => { action.fn(); $("toast").hidden = true; }; }
+    $("toast").hidden = false; clearTimeout(tt); tt = setTimeout(() => { $("toast").hidden = true; }, action ? 5000 : 3000);
+  }
+
+  apply(); setInterval(tick, 15000);
+  show(location.hash.slice(1));
+})();
+</script>
+</body></html>
