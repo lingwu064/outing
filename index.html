@@ -362,6 +362,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
         <div class="size"><button class="btn secondary" id="size-l" aria-pressed="true">大</button><button class="btn secondary" id="size-xl" aria-pressed="false">特大</button></div>
       </fieldset>
     </div>
+    <p class="hint">按「儲存」也會重新啟用網頁語音（之前沒反應而改用鍵盤的手機）</p>
     <button class="btn primary" id="save">儲存</button>
     <button class="btn secondary" id="make-link">複製設定連結</button>
     <p class="hint">儲存後複製連結，用 LINE 傳給長輩，點開就套用。網站需放在自己的網址才能使用。</p>
@@ -481,25 +482,52 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
     $("say-hint").textContent = msg || "按上面的輸入框，再按鍵盤上的麥克風說話";
     $("q").focus();
   }
+  // 網頁語音在部分 Android 手機（預設語音服務不是 Google）會一直聽卻沒有結果；
+  // 7 秒沒有結果就停止，改用鍵盤上的麥克風，並記住這支手機改用鍵盤。
+  const SR_OFF = "ama-sr-off";
+  let srOff = false; try { srOff = localStorage.getItem(SR_OFF) === "1"; } catch (e) {}
+  function keyboardVoice(msg, code) {
+    micState(false);
+    $("say-hint").textContent = msg + (code ? "（代碼 " + code + "）" : "");
+    toast(msg);
+    $("q").focus();
+  }
   $("mic").addEventListener("click", () => {
-    if (!SR) return fallbackTyping();
+    if (!SR || srOff) return keyboardVoice("按鍵盤上的麥克風說話，說完按「查詢」");
     if (listening && rec) { rec.stop(); return; }
     try {
       rec = new SR(); rec.lang = "zh-TW"; rec.interimResults = true; rec.maxAlternatives = 1;
-      let finalText = "";
+      let finalText = "", got = false, failed = false; const diag = [];
+      const watchdog = setTimeout(() => {
+        if (got) return;
+        failed = true;
+        try { rec.abort(); } catch (e) {}
+        srOff = true; try { localStorage.setItem(SR_OFF, "1"); } catch (e) {}
+        keyboardVoice("網頁語音沒有反應，改按鍵盤上的麥克風說話", "N" + (diag.join("") || "0"));
+      }, 7000);
+      rec.onaudiostart = () => diag.push("a");
+      rec.onsoundstart = () => diag.push("s");
+      rec.onspeechstart = () => diag.push("p");
       rec.onresult = (e) => {
+        got = true; clearTimeout(watchdog);
         let txt = ""; for (let i = 0; i < e.results.length; i++) { txt += e.results[i][0].transcript; if (e.results[i].isFinal) finalText = txt; }
         $("q").value = txt;
       };
       rec.onerror = (e) => {
-        if (e.error === "not-allowed" || e.error === "service-not-allowed") fallbackTyping("麥克風未開放。按上面的輸入框，用鍵盤上的麥克風說話");
+        clearTimeout(watchdog); failed = true;
+        const code = "E-" + e.error + "-" + (diag.join("") || "0");
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") keyboardVoice("麥克風未開放，改按鍵盤上的麥克風說話", code);
         else if (e.error === "no-speech") micState(false, "沒聽到聲音，再按一次");
-        else if (e.error === "network") fallbackTyping("語音需要網路。按上面的輸入框打字");
-        else micState(false);
+        else if (e.error === "network") keyboardVoice("語音需要網路，改按鍵盤上的麥克風說話", code);
+        else if (e.error !== "aborted") keyboardVoice("網頁語音無法使用，改按鍵盤上的麥克風說話", code);
       };
-      rec.onend = () => { const v = (finalText || $("q").value).trim(); micState(false); if (v) answer(v); };
+      rec.onend = () => {
+        clearTimeout(watchdog);
+        if (failed) return;
+        const v = (finalText || $("q").value).trim(); micState(false); if (v) answer(v);
+      };
       rec.start(); micState(true);
-    } catch (e) { fallbackTyping(); }
+    } catch (e) { keyboardVoice("按鍵盤上的麥克風說話，說完按「查詢」"); }
   });
 
   function renderChips() {
@@ -648,6 +676,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   $("save").addEventListener("click", () => {
     for (const k in F) cfg[k] = $(F[k]).value.trim();
     cfg.example = false;
+    srOff = false; try { localStorage.removeItem(SR_OFF); } catch (e) {}
     if (save()) toast("已儲存");
     apply(); show("home");
   });
