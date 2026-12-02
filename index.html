@@ -373,12 +373,8 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 (function () {
   const STATIONS = ["基隆","七堵","汐止","南港","松山","臺北","萬華","板橋","樹林","桃園","中壢","新竹","竹北","苗栗","豐原","臺中","新烏日","彰化","員林","斗六","嘉義","新營","臺南","岡山","新左營","高雄","屏東","潮州","宜蘭","羅東","蘇澳新","花蓮","玉里","臺東","瑞芳","十分","平溪","集集","車埕","內灣"];
   const EXAMPLE = {
-    name: "阿嬤", home: "臺北市中正區北平西路 3 號",
-    trip: "台中三天兩夜", date: "2026/12/10 – 12/12", city: "台中",
-    hotel: "台中車站旁的飯店", haddr: "臺中市中區建國路 172 號", htel: "04-2222-0000",
-    places: "彩虹眷村\n審計新村\n第二市場\n高美濕地",
-    c1n: "女兒", c1p: "0912-345-678", c2n: "", c2p: "",
-    routes: "臺北-臺中\n臺中-臺北", size: "l", pin: "", pinAt: "", example: true
+    name: "", home: "", trip: "", date: "", city: "", hotel: "", haddr: "", htel: "",
+    places: "", c1n: "", c1p: "", c2n: "", c2p: "", routes: "", size: "l", pin: "", pinAt: "", example: false
   };
   const KEY = "ama-outing-v5";
   let cfg = Object.assign({}, EXAMPLE);
@@ -658,7 +654,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   $("make-link").addEventListener("click", () => {
     const data = {}; for (const k in F) data[k] = cfg[k]; data.size = cfg.size;
     const enc = btoa(unescape(encodeURIComponent(JSON.stringify(data))));
-    copy(location.origin + location.pathname + "?s=" + enc, "已複製連結，用 LINE 傳給長輩");
+    copy(location.origin + location.pathname + "?s=" + encodeURIComponent(enc), "已複製連結，用 LINE 傳給長輩");
   });
   function copy(text, ok) {
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast(ok), () => toast("無法複製，請長按文字手動複製"));
