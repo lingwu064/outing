@@ -358,11 +358,14 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
       <fieldset><legend>常坐的火車路線</legend>
         <label for="s-routes">一行一條<textarea id="s-routes" rows="3" placeholder="臺北-臺中"></textarea></label>
       </fieldset>
+      <fieldset><legend>說話方式</legend>
+        <div class="size"><button class="btn secondary" id="voice-web" aria-pressed="true">網頁語音</button><button class="btn secondary" id="voice-kb" aria-pressed="false">鍵盤語音</button></div>
+        <p class="hint">網頁語音沒反應的手機（例如 vivo 藍心、Samsung）選「鍵盤語音」：按綠色按鈕直接跳出鍵盤，再按鍵盤上的麥克風</p>
+      </fieldset>
       <fieldset><legend>字的大小</legend>
         <div class="size"><button class="btn secondary" id="size-l" aria-pressed="true">大</button><button class="btn secondary" id="size-xl" aria-pressed="false">特大</button></div>
       </fieldset>
     </div>
-    <p class="hint">按「儲存」也會重新啟用網頁語音（之前沒反應而改用鍵盤的手機）</p>
     <button class="btn primary" id="save">儲存</button>
     <button class="btn secondary" id="make-link">複製設定連結</button>
     <p class="hint">儲存後複製連結，用 LINE 傳給長輩，點開就套用。網站需放在自己的網址才能使用。</p>
@@ -375,7 +378,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   const STATIONS = ["基隆","七堵","汐止","南港","松山","臺北","萬華","板橋","樹林","桃園","中壢","新竹","竹北","苗栗","豐原","臺中","新烏日","彰化","員林","斗六","嘉義","新營","臺南","岡山","新左營","高雄","屏東","潮州","宜蘭","羅東","蘇澳新","花蓮","玉里","臺東","瑞芳","十分","平溪","集集","車埕","內灣"];
   const EXAMPLE = {
     name: "", home: "", trip: "", date: "", city: "", hotel: "", haddr: "", htel: "",
-    places: "", c1n: "", c1p: "", c2n: "", c2p: "", routes: "", size: "l", pin: "", pinAt: "", example: false
+    places: "", c1n: "", c1p: "", c2n: "", c2p: "", routes: "", size: "l", voice: "web", pin: "", pinAt: "", example: false
   };
   const KEY = "ama-outing-v5";
   let cfg = Object.assign({}, EXAMPLE);
@@ -484,16 +487,15 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   }
   // 網頁語音在部分 Android 手機（預設語音服務不是 Google）會一直聽卻沒有結果；
   // 7 秒沒有結果就停止，改用鍵盤上的麥克風，並記住這支手機改用鍵盤。
-  const SR_OFF = "ama-sr-off";
-  let srOff = false; try { srOff = localStorage.getItem(SR_OFF) === "1"; } catch (e) {}
+  try { if (localStorage.getItem("ama-sr-off") === "1") { cfg.voice = "keyboard"; localStorage.removeItem("ama-sr-off"); save(true); } } catch (e) {}
   function keyboardVoice(msg, code) {
     micState(false);
     $("say-hint").textContent = msg + (code ? "（代碼 " + code + "）" : "");
-    toast(msg);
+    if (code) toast(msg);
     $("q").focus();
   }
   $("mic").addEventListener("click", () => {
-    if (!SR || srOff) return keyboardVoice("按鍵盤上的麥克風說話，說完按「查詢」");
+    if (!SR || cfg.voice === "keyboard") return keyboardVoice("按鍵盤上的麥克風說話，說完按「查詢」");
     if (listening && rec) { rec.stop(); return; }
     try {
       rec = new SR(); rec.lang = "zh-TW"; rec.interimResults = true; rec.maxAlternatives = 1;
@@ -502,7 +504,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
         if (got) return;
         failed = true;
         try { rec.abort(); } catch (e) {}
-        srOff = true; try { localStorage.setItem(SR_OFF, "1"); } catch (e) {}
+        cfg.voice = "keyboard"; save(true);
         keyboardVoice("網頁語音沒有反應，改按鍵盤上的麥克風說話", "N" + (diag.join("") || "0"));
       }, 7000);
       rec.onaudiostart = () => diag.push("a");
@@ -670,18 +672,19 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 
   /* 設定 */
   const F = { name: "s-name", home: "s-home", trip: "s-trip", date: "s-date", city: "s-city", hotel: "s-hotel", haddr: "s-haddr", htel: "s-htel", places: "s-places", c1n: "s-c1n", c1p: "s-c1p", c2n: "s-c2n", c2p: "s-c2p", routes: "s-routes" };
-  function fill() { for (const k in F) $(F[k]).value = cfg[k] || ""; size(cfg.size); }
+  function fill() { for (const k in F) $(F[k]).value = cfg[k] || ""; size(cfg.size); voice(cfg.voice); }
+  function voice(v) { cfg.voice = v === "keyboard" ? "keyboard" : "web"; $("voice-web").setAttribute("aria-pressed", String(cfg.voice === "web")); $("voice-kb").setAttribute("aria-pressed", String(cfg.voice === "keyboard")); }
+  $("voice-web").addEventListener("click", () => voice("web")); $("voice-kb").addEventListener("click", () => voice("keyboard"));
   function size(s) { cfg.size = s; $("size-l").setAttribute("aria-pressed", String(s !== "xl")); $("size-xl").setAttribute("aria-pressed", String(s === "xl")); document.documentElement.classList.toggle("xl", s === "xl"); }
   $("size-l").addEventListener("click", () => size("l")); $("size-xl").addEventListener("click", () => size("xl"));
   $("save").addEventListener("click", () => {
     for (const k in F) cfg[k] = $(F[k]).value.trim();
     cfg.example = false;
-    srOff = false; try { localStorage.removeItem(SR_OFF); } catch (e) {}
     if (save()) toast("已儲存");
     apply(); show("home");
   });
   $("make-link").addEventListener("click", () => {
-    const data = {}; for (const k in F) data[k] = cfg[k]; data.size = cfg.size;
+    const data = {}; for (const k in F) data[k] = cfg[k]; data.size = cfg.size; data.voice = cfg.voice;
     const enc = btoa(unescape(encodeURIComponent(JSON.stringify(data))));
     copy(location.origin + location.pathname + "?s=" + encodeURIComponent(enc) + "&openExternalBrowser=1", "已複製連結，用 LINE 傳給長輩");
   });
